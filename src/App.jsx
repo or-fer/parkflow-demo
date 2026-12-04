@@ -1,231 +1,887 @@
-import { useState } from "react";
-import { Map as MapIcon, ParkingSquare, BarChart3, FlaskConical, Star, ShieldCheck, Ticket, Ruler, Car, Zap, RotateCcw, Plus, Minus, Users, TrendingUp, Play, Footprints, Wallet, Sparkles, Building2, ChevronLeft, ChevronRight } from "lucide-react";
+import React, { useState, useMemo } from 'react';
+import {
+  MapPin,
+  Navigation,
+  Clock,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Tag,
+  QrCode,
+  RotateCcw,
+  CheckCircle2,
+  ArrowRight,
+  ChevronLeft,
+  Sun,
+  CloudRain,
+  Footprints,
+  Car,
+  Info,
+  Compass
+} from 'lucide-react';
 
-const C = { mid: "#050E1D", blue: "#1D4ED8", cyan: "#06B6D4", ice: "#F0F7FF" };
-const shadow = "0 10px 30px rgba(29,78,216,.15)";
-// Dataset histórico (sábado 09:00-15:00): llegadas (L) y salidas (S) por hora
-const LOTS = [
-  { id: "plaza", name: "Plaza Central", cap: 120, price: 35, h: "2.10 m", veh: "Auto y SUV", rating: 4.6, d: 150, promo: "2x1 en café con tu ticket", rev: "Entrada rápida y siempre sé si hay lugar.", x: 110, y: 95, L: [30, 38, 46, 52, 48, 40, 34], S: [22, 30, 38, 46, 50, 46, 40] },
-  { id: "jardin", name: "Jardín Sur", cap: 80, price: 28, h: "2.00 m", veh: "Auto compacto", rating: 4.3, d: 300, promo: "15% en farmacia aliada", rev: "Un poco más lejos, pero siempre hay lugar.", x: 240, y: 215, L: [18, 22, 26, 30, 28, 24, 20], S: [12, 18, 24, 30, 30, 28, 24] },
-  { id: "torre", name: "Torre Norte", cap: 100, price: 45, h: "2.20 m", veh: "Auto, SUV y camioneta", rating: 4.7, d: 220, promo: "Validación en restaurante", rev: "Seguro y bien iluminado, algo caro.", x: 262, y: 80, L: [22, 28, 34, 40, 36, 30, 26], S: [16, 22, 30, 36, 38, 34, 30] },
-];
-const OCC0 = { plaza: 115, jardin: 52, torre: 78 };
-const Z = { plaza: 0, jardin: 0, torre: 0 };
-const ROUTE = { plaza: "M40,265 C40,180 110,170 110,95", jardin: "M40,265 C120,265 200,270 240,215", torre: "M40,265 C150,260 280,200 262,80" };
-const BASE = [40, 62, 85, 93, 88, 66, 45], UP = [8, 9, 4, 2, 3, 9, 10], VALLE = [0, 1, 6];
-const HRS = [9, 10, 11, 12, 13, 14, 15];
-
-// Predicción: Ô(t+Δ) = O(t) + L̂ − Ŝ + R_virtual ; Puntaje = w1·P − w2·d − w3·p + w4·r
-const calc = (l, occ, res, dm, hi) => {
-  const o = Math.min(l.cap, occ[l.id]) + res[l.id];
-  const proj = Math.max(0, Math.min(l.cap, Math.round(o + ((l.L[hi] - l.S[hi]) * dm) / 60)));
-  const free = l.cap - proj, P = Math.min(1, free / 5);
-  return { ...l, proj, free, P, score: 60 * P - 0.04 * l.d - 0.5 * l.price + 5 * l.rating };
-};
-const rank = (occ, res, dm, hi) => LOTS.map((l) => calc(l, occ, res, dm, hi)).sort((a, b) => b.score - a.score);
-const st = (l) => (l.free <= 0 ? ["#EF4444", "Lleno"] : l.free / l.cap < 0.15 ? ["#F59E0B", "Pocos lugares"] : ["#10B981", "Holgado"]);
-const lbl = (l) => (l.free >= 3 ? "Habrá lugar cuando llegues" : l.free >= 1 ? "Quedan pocos: reserva ya" : "Se llenará antes de que llegues");
-
-const sim = (occ0, res0, hi, smart) => {
-  const o = {}, acc = { ...Z };
-  LOTS.forEach((l) => (o[l.id] = Math.min(l.cap, occ0[l.id] + res0[l.id])));
-  const near = [...LOTS].sort((a, b) => a.d - b.d);
-  let parked = 0, rej = 0, mins = 0;
-  for (let m = 0; m < 60; m++) {
-    LOTS.forEach((l) => { acc[l.id] += l.S[hi] / 60; while (acc[l.id] >= 1) { acc[l.id]--; if (o[l.id] > 0) o[l.id]--; } });
-    for (let k = 0; k < 2; k++) {
-      let tgt = null, att = 0;
-      if (smart) tgt = rank(o, Z, 0, hi).find((l) => l.free > 0);
-      else for (const l of near.slice(0, 2)) { if (o[l.id] < l.cap) { tgt = l; break; } att++; }
-      if (tgt) { o[tgt.id]++; parked++; mins += att * 5; } else rej++;
-    }
+// ============================================================================
+// DATOS DE ESTACIONAMIENTOS EN ZONA GRAN SUR
+// ============================================================================
+const GRAN_SUR_PARKING_OPTIONS = [
+  {
+    id: 'iman',
+    title: 'Gran Sur · Acceso Av. del Imán',
+    shortLabel: 'Av. del Imán',
+    walkMinutes: 2,
+    walkMeters: 140,
+    pricePerHour: 28,
+    maxHeight: '2.20 m',
+    vehicleSize: 'Autos, SUVs y Pickups',
+    rating: 4.8,
+    reviewCount: 214,
+    // Disponibilidad proyectada según tiempo de llegada
+    freeByDelta: { 0: 26, 15: 18, 30: 14 },
+    capacity: 120,
+    promo: null,
+    coords: { x: 256, y: 122 },
+    reviews: [
+      { user: 'Mariana G.', text: 'Entré directo por Av. del Imán sin hacer fila en Periférico.', rating: 5 },
+      { user: 'Alejandro V.', text: 'Súper cerca de las escaleras principales y bien iluminado.', rating: 5 }
+    ]
+  },
+  {
+    id: 'periferico',
+    title: 'Gran Sur · Acceso Periférico',
+    shortLabel: 'Periférico',
+    walkMinutes: 1,
+    walkMeters: 80,
+    pricePerHour: 28,
+    maxHeight: '2.10 m',
+    vehicleSize: 'Autos y SUVs',
+    rating: 4.6,
+    reviewCount: 340,
+    freeByDelta: { 0: 2, 15: 0, 30: 0 },
+    capacity: 150,
+    promo: null,
+    coords: { x: 96, y: 112 },
+    reviews: [
+      { user: 'Sofía M.', text: 'Es la entrada más cercana, pero se llena muy rápido los fines de semana.', rating: 4 },
+      { user: 'Diego R.', text: 'Buen acceso si llegas temprano.', rating: 5 }
+    ]
+  },
+  {
+    id: 'aliado',
+    title: 'Estacionamiento Aliado Imán Sur',
+    shortLabel: 'Aliado Imán Sur',
+    walkMinutes: 4,
+    walkMeters: 310,
+    pricePerHour: 20,
+    maxHeight: '2.40 m',
+    vehicleSize: 'Todo tipo de vehículo',
+    rating: 4.7,
+    reviewCount: 98,
+    freeByDelta: { 0: 34, 15: 29, 30: 24 },
+    capacity: 80,
+    promo: 'Cupón: Café gratis en Gran Sur',
+    coords: { x: 235, y: 174 },
+    reviews: [
+      { user: 'Fernanda L.', text: 'Caminas 4 minutos y el café gratis de la plaza vale totalmente la pena.', rating: 5 },
+      { user: 'Roberto C.', text: 'Más barato que la plaza y siempre encuentro lugar techado.', rating: 5 }
+    ]
   }
-  return { parked, rej, mins: mins + rej * 10, avg: parked ? mins / parked : 0 };
-};
+];
 
 export default function App() {
-  const [occ, setOcc] = useState(OCC0);
-  const [res, setRes] = useState(Z);
-  const [dm, setDm] = useState(0);
-  const [hora, setHora] = useState(11);
-  const [tab, setTab] = useState("mapa");
-  const [sel, setSel] = useState(null);
-  const [reservas, setReservas] = useState(0);
-  const [toast, setToast] = useState(null);
-  const [promo, setPromo] = useState(false);
-  const [simRes, setSimRes] = useState(null);
-  const [running, setRunning] = useState(false);
-  const hi = hora - 9;
-  const list = rank(occ, res, dm, hi);
-  const top = list[0];
-  const cur = list.find((l) => l.id === (sel || top.id));
-  const say = (t) => { setToast(t); setTimeout(() => setToast(null), 3800); };
-  const bump = (id, n) => setOcc((o) => ({ ...o, [id]: Math.max(0, Math.min(LOTS.find((l) => l.id === id).cap, o[id] + n)) }));
-  const reset = () => { setOcc(OCC0); setRes(Z); setDm(0); setHora(11); setSel(null); setReservas(0); setToast(null); setPromo(false); setSimRes(null); setTab("mapa"); };
-  const reservar = (l) => { setRes((r) => ({ ...r, [l.id]: r[l.id] + 1 })); setReservas((n) => n + 1); say(`Reserva confirmada en ${l.name}. Prepago $80 MXN`); };
-  const second = () => {
-    const a = top, r2 = { ...res, [a.id]: res[a.id] + 1 };
-    const b = rank(occ, r2, dm, hi)[0];
-    setRes(r2); setTab("mapa");
-    say(`Conductor 1 aparta un cajón en ${a.name}. Conductor 2 recibe: ${b.name}${b.id === a.id ? "" : " (evita saturar)"}`);
-  };
-  const run = () => { setRunning(true); setSimRes(null); setTimeout(() => { setSimRes({ a: sim(occ, res, hi, false), b: sim(occ, res, hi, true) }); setRunning(false); }, 900); };
-  const con = (i) => Math.min(100, BASE[i] + UP[i] + (promo && VALLE.includes(i) ? 12 : 0));
-  const extra = HRS.reduce((s, _, i) => s + (con(i) - BASE[i]) * 42, 0);
-  const picos = HRS.filter((_, i) => con(i) >= 90).map((h) => `${h}:00`);
+  // Pantalla actual: 'home' | 'detail' | 'pass'
+  const [screen, setScreen] = useState('home');
+  // Tiempo estimado de llegada: 0 ('Ahora'), 15 ('En 15 min'), 30 ('En 30 min')
+  const [etaMinutes, setEtaMinutes] = useState(15);
+  // Geocerca peatonal máxima en minutos: 3 | 5 | 10
+  const [maxWalkMinutes, setMaxWalkMinutes] = useState(5);
+  // Modo de trayecto: 'day' | 'night_rain'
+  const [travelMode, setTravelMode] = useState('day');
+  // Opción seleccionada para detalle o pase
+  const [selectedId, setSelectedId] = useState('iman');
+  // Datos del pase activo confirmado
+  const [activePass, setActivePass] = useState(null);
 
-  const Tab = ({ id, Icon, t }) => (
-    <button onClick={() => setTab(id)} className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-full transition-all" style={{ background: tab === id ? C.blue : "transparent", color: tab === id ? "#fff" : "#64748B" }}>
-      <Icon size={18} /><span className="text-xs font-semibold">{t}</span>
-    </button>
-  );
-  const Chip = ({ children, bg, fg }) => <span className="text-xs font-semibold px-2.5 py-1 rounded-full" style={{ background: bg, color: fg }}>{children}</span>;
-  const Ctl = ({ onClick, children, color = C.blue }) => <button onClick={onClick} className="px-3 py-1.5 rounded-full text-xs font-bold text-white active:scale-95 transition-transform" style={{ background: color }}>{children}</button>;
+  // ============================================================================
+  // FILTRADO POR GEOCERCA PEATONAL Y ORDENAMIENTO INTELIGENTE PARA EL CONDUCTOR
+  // ============================================================================
+  const { visibleOptions, hiddenByDistanceCount } = useMemo(() => {
+    const withinWalkLimit = GRAN_SUR_PARKING_OPTIONS.filter(
+      (opt) => opt.walkMinutes <= maxWalkMinutes
+    );
+    const hiddenCount = GRAN_SUR_PARKING_OPTIONS.length - withinWalkLimit.length;
+
+    const enriched = withinWalkLimit.map((opt) => {
+      const predictedFree = opt.freeByDelta[etaMinutes] ?? 0;
+      const isFull = predictedFree === 0;
+      const isLow = predictedFree > 0 && predictedFree <= 4;
+
+      // Prioridad interna para ordenar las tarjetas de forma natural para el usuario
+      let priority = 0;
+      if (isFull) {
+        priority = -100;
+      } else {
+        // Base por disponibilidad asegurada
+        priority += predictedFree >= 10 ? 50 : 20;
+        // En modo Noche / Lluvia priorizamos fuertemente menor caminata
+        const walkWeight = travelMode === 'night_rain' ? 14 : 6;
+        priority -= opt.walkMinutes * walkWeight;
+        // Ligero bono por tarifa más económica en modo día
+        if (travelMode === 'day') {
+          priority += (30 - opt.pricePerHour) * 1.2;
+        }
+      }
+
+      return {
+        ...opt,
+        predictedFree,
+        isFull,
+        isLow,
+        priority
+      };
+    });
+
+    const sorted = [...enriched].sort((a, b) => b.priority - a.priority);
+    return { visibleOptions: sorted, hiddenByDistanceCount: hiddenCount };
+  }, [etaMinutes, maxWalkMinutes, travelMode]);
+
+  const selectedOption = useMemo(() => {
+    const found = visibleOptions.find((o) => o.id === selectedId);
+    if (found) return found;
+    const raw = GRAN_SUR_PARKING_OPTIONS.find((o) => o.id === selectedId) || GRAN_SUR_PARKING_OPTIONS[0];
+    const predictedFree = raw.freeByDelta[etaMinutes] ?? 0;
+    return {
+      ...raw,
+      predictedFree,
+      isFull: predictedFree === 0,
+      isLow: predictedFree > 0 && predictedFree <= 4
+    };
+  }, [visibleOptions, selectedId, etaMinutes]);
+
+  const handleOpenDetail = (id) => {
+    setSelectedId(id);
+    setScreen('detail');
+  };
+
+  const handleConfirmTrip = (option, type) => {
+    const folio = `PF-${Math.floor(1000 + Math.random() * 9000)}`;
+    setActivePass({
+      folio,
+      option,
+      type, // 'free' | 'prepaid'
+      etaLabel: etaMinutes === 0 ? 'Llegada inmediata' : `Llegada en ${etaMinutes} min`
+    });
+    setScreen('pass');
+  };
+
+  const handleReset = () => {
+    setScreen('home');
+    setEtaMinutes(15);
+    setMaxWalkMinutes(5);
+    setTravelMode('day');
+    setSelectedId('iman');
+    setActivePass(null);
+  };
 
   return (
-    <div className="min-h-screen p-4 flex flex-wrap justify-center items-start gap-8" style={{ background: C.ice, fontFamily: "ui-rounded, 'Segoe UI', system-ui, sans-serif", color: C.mid }}>
-      <style>{`@keyframes flow{to{stroke-dashoffset:-24}}.flow{stroke-dasharray:8 6;animation:flow .8s linear infinite}@keyframes ping{0%{r:16;opacity:.6}100%{r:30;opacity:0}}.ping{animation:ping 1.6s ease-out infinite}@keyframes up{from{transform:translateY(-12px);opacity:0}to{transform:none;opacity:1}}.toast{animation:up .3s ease-out}`}</style>
+    <div className="min-h-screen bg-slate-950 flex justify-center items-start sm:py-6 font-sans antialiased selection:bg-[#06B6D4] selection:text-white">
+      {/* CONTENEDOR MÓVIL CENTRADO */}
+      <div className="w-full max-w-md min-h-screen sm:min-h-[820px] sm:rounded-[40px] bg-[#F0F7FF] text-[#050E1D] shadow-2xl shadow-blue-950/50 overflow-hidden flex flex-col relative">
+        {/* ====================================================================
+            ENCABEZADO SUPERIOR
+           ==================================================================== */}
+        <header className="bg-[#050E1D] text-white pt-6 pb-5 px-5 rounded-b-[32px] shadow-lg relative overflow-hidden shrink-0">
+          {/* Estelas de velocidad SVG */}
+          <svg
+            className="absolute right-0 top-0 h-full w-56 opacity-25 pointer-events-none"
+            viewBox="0 0 220 130"
+            fill="none"
+          >
+            <path
+              d="M20 22 Q 110 12, 215 44"
+              stroke="#06B6D4"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+            <path
+              d="M45 58 Q 130 48, 220 80"
+              stroke="#1D4ED8"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+            />
+            <path
+              d="M10 96 Q 105 86, 205 112"
+              stroke="#38BDF8"
+              strokeWidth="1.5"
+              strokeDasharray="6 6"
+            />
+          </svg>
 
-      {/* ===== TELÉFONO ===== */}
-      <div className="relative flex flex-col overflow-hidden w-full" style={{ maxWidth: 410, height: 800, background: C.ice, border: `10px solid ${C.mid}`, borderRadius: "3rem", boxShadow: "0 25px 60px rgba(5,14,29,.35)" }}>
-        <div className="px-5 pt-5 pb-4" style={{ background: C.mid, color: "#fff" }}>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <svg width="34" height="22" viewBox="0 0 34 22"><path d="M2 6h14M0 11h20M4 16h12" stroke={C.cyan} strokeWidth="2.5" strokeLinecap="round" /><circle cx="26" cy="11" r="7" fill={C.blue} /><text x="26" y="15" textAnchor="middle" fontSize="10" fontWeight="800" fill="#fff">P</text></svg>
-              <b className="text-lg">ParkFlow</b>
-            </div>
-            <Chip bg="rgba(6,182,212,.18)" fg={C.cyan}>Sáb {hora}:00</Chip>
-          </div>
-          <p className="text-sm mt-1" style={{ color: "#93C5FD" }}>Llega y estaciona. Sin dar vueltas.</p>
-        </div>
-        {toast && <div className="toast absolute left-3 right-3 z-20 rounded-3xl px-4 py-3 text-sm font-semibold text-white" style={{ top: 78, background: C.blue, boxShadow: shadow }}>{toast}</div>}
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {tab === "mapa" && (<>
-            <div className="rounded-3xl overflow-hidden bg-white" style={{ boxShadow: shadow }}>
-              <svg viewBox="0 0 360 300" className="w-full block">
-                <rect width="360" height="300" fill="#E6F0FF" />
-                {[70, 150, 230].map((y) => <rect key={y} x="0" y={y - 9} width="360" height="18" fill="#fff" />)}
-                {[70, 180, 290].map((x) => <rect key={x} x={x - 9} y="0" width="18" height="300" fill="#fff" />)}
-                <rect x="195" y="165" width="80" height="50" rx="14" fill="#CFF5E4" /><rect x="10" y="10" width="45" height="45" rx="14" fill="#CFF5E4" />
-                {LOTS.map((l) => <path key={l.id + "w"} d={`M${l.x},${l.y} L180,150`} stroke="#93C5FD" strokeWidth="2" strokeDasharray="3 4" fill="none" />)}
-                {list.map((l, i) => <path key={l.id} d={ROUTE[l.id]} fill="none" stroke={i === 0 ? C.blue : C.cyan} strokeWidth={i === 0 ? 5 : 2} strokeLinecap="round" opacity={i === 0 ? 1 : 0.4} className={i === 0 ? "flow" : ""} />)}
-                <circle cx="40" cy="265" r="9" fill={C.mid} /><circle cx="40" cy="265" r="4" fill={C.cyan} />
-                <circle cx="180" cy="150" r="14" fill={C.mid} /><circle cx="180" cy="150" r="5" fill="#fff" />
-                <text x="180" y="178" textAnchor="middle" fontSize="11" fontWeight="700" fill={C.mid}>Destino congestionado</text>
-                {list.map((l) => (
-                  <g key={l.id} onClick={() => { setSel(l.id); setTab("ficha"); }} style={{ cursor: "pointer" }}>
-                    <circle cx={l.x} cy={l.y} r="16" fill={st(l)[0]} className="ping" />
-                    <circle cx={l.x} cy={l.y} r="16" fill={st(l)[0]} stroke="#fff" strokeWidth="3" />
-                    <text x={l.x} y={l.y + 5} textAnchor="middle" fontSize="13" fontWeight="800" fill="#fff">{l.free}</text>
-                    <text x={l.x} y={l.y - 22} textAnchor="middle" fontSize="10" fontWeight="700" fill={C.mid}>{l.name}</text>
-                  </g>
-                ))}
-              </svg>
-            </div>
-            <div className="flex gap-2 justify-center">
-              {[[0, "Ahora"], [15, "15 min"], [30, "30 min"]].map(([v, t]) => (
-                <button key={v} onClick={() => setDm(v)} className="px-4 py-2 rounded-full text-sm font-bold transition-all" style={{ background: dm === v ? C.blue : "#fff", color: dm === v ? "#fff" : C.mid, boxShadow: shadow }}>{t}</button>
-              ))}
-            </div>
-            <b className="text-sm block pt-1">Top 3 recomendados</b>
-            {list.map((l, i) => (
-              <button key={l.id} onClick={() => { setSel(l.id); setTab("ficha"); }} className="w-full text-left bg-white rounded-3xl p-4 transition-all" style={{ boxShadow: shadow, border: i === 0 ? `2px solid ${C.cyan}` : "2px solid transparent" }}>
-                <div className="flex justify-between items-start">
-                  <div><b>{i + 1}. {l.name}</b><div className="text-xs mt-0.5" style={{ color: "#64748B" }}><Footprints size={12} className="inline" /> {l.d} m · ${l.price}/h</div></div>
-                  <div className="text-right"><div className="text-2xl font-extrabold" style={{ color: st(l)[0] }}>{l.free}</div><div className="text-xs" style={{ color: "#64748B" }}>lugares al llegar</div></div>
-                </div>
-                <div className="mt-2"><Chip bg={l.free >= 3 ? "#CFFAFE" : l.free >= 1 ? "#FEF3C7" : "#FEE2E2"} fg={l.free >= 3 ? "#0E7490" : l.free >= 1 ? "#92400E" : "#991B1B"}>{lbl(l)}</Chip></div>
-              </button>
-            ))}
-          </>)}
-
-          {tab === "ficha" && cur && (<>
-            <div className="rounded-3xl p-5 text-white" style={{ background: `linear-gradient(135deg, ${C.mid}, ${C.blue})`, boxShadow: shadow }}>
-              <div className="flex justify-between items-start"><b className="text-xl">{cur.name}</b><Chip bg="rgba(255,255,255,.15)" fg="#fff"><Star size={11} className="inline" /> {cur.rating}</Chip></div>
-              <div className="mt-3 text-4xl font-extrabold">{cur.free} <span className="text-sm font-semibold" style={{ color: "#93C5FD" }}>lugares al llegar</span></div>
-              <div className="mt-2"><Chip bg={C.cyan} fg={C.mid}>{lbl(cur)}</Chip></div>
-            </div>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              {[[Wallet, `$${cur.price}/h`, "Tarifa"], [Ruler, cur.h, "Altura máx."], [Car, cur.veh, "Vehículo"]].map(([I, v, t]) => (
-                <div key={t} className="bg-white rounded-3xl p-3" style={{ boxShadow: shadow }}><I size={18} className="mx-auto" style={{ color: C.blue }} /><b className="text-sm block mt-1">{v}</b><span className="text-xs" style={{ color: "#64748B" }}>{t}</span></div>
-              ))}
-            </div>
-            <div className="bg-white rounded-3xl p-4 text-sm" style={{ boxShadow: shadow }}><b>Opiniones</b><p className="mt-1" style={{ color: "#475569" }}>“{cur.rev}”</p></div>
-            <div className="rounded-3xl p-4 flex gap-3 items-start" style={{ background: "#CFFAFE" }}><ShieldCheck size={22} style={{ color: "#0E7490" }} className="shrink-0" /><div className="text-sm"><b>Garantía de lugar</b><br />Si el dato falla, la siguiente hora es gratis.</div></div>
-            <div className="rounded-3xl p-4 flex gap-3 items-start border-2 border-dashed" style={{ borderColor: C.blue, background: "#fff" }}><Ticket size={22} style={{ color: C.blue }} className="shrink-0" /><div className="text-sm"><b>Cupón de la plaza</b><br />{cur.promo}</div></div>
-            <button onClick={() => reservar(cur)} disabled={cur.free <= 0} className="w-full py-4 rounded-full font-extrabold text-white text-base active:scale-95 transition-transform" style={{ background: cur.free <= 0 ? "#94A3B8" : C.blue, boxShadow: shadow }}>{cur.free <= 0 ? "Sin lugar disponible" : "Reservar lugar (Prepago $80 MXN)"}</button>
-            {res[cur.id] > 0 && <p className="text-center text-xs font-semibold" style={{ color: "#0E7490" }}>{res[cur.id]} conductor(es) en camino a este estacionamiento</p>}
-          </>)}
-
-          {tab === "b2b" && (<>
-            <div className="rounded-3xl p-4 text-white flex items-center gap-3" style={{ background: C.mid }}><Building2 size={24} style={{ color: C.cyan }} /><div><b>Modo Estacionamiento</b><div className="text-xs" style={{ color: "#93C5FD" }}>Don Ricardo · Plaza Central</div></div></div>
-            <div className="bg-white rounded-3xl p-4" style={{ boxShadow: shadow }}>
-              <div className="flex justify-between text-xs font-semibold mb-2"><span><i className="inline-block w-2.5 h-2.5 rounded-full mr-1" style={{ background: "#CBD5E1" }} />Sin ParkFlow</span><span><i className="inline-block w-2.5 h-2.5 rounded-full mr-1" style={{ background: C.blue }} />Con ParkFlow</span></div>
-              <div className="flex items-end gap-2 h-40">
-                {HRS.map((h, i) => (
-                  <div key={h} className="flex-1 flex flex-col items-center"><div className="flex items-end gap-0.5 h-32 w-full justify-center">
-                    <div className="w-2.5 rounded-t-full" style={{ height: `${BASE[i]}%`, background: "#CBD5E1" }} />
-                    <div className="w-2.5 rounded-t-full transition-all duration-500" style={{ height: `${con(i)}%`, background: con(i) >= 90 ? C.cyan : C.blue }} />
-                  </div><span className="text-xs mt-1" style={{ color: "#64748B" }}>{h}</span></div>
-                ))}
+          {/* Fila Logo + Botón discreto de reinicio */}
+          <div className="flex items-center justify-between relative z-10">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-[#1D4ED8] to-[#06B6D4] flex items-center justify-center shadow-md shadow-cyan-500/25">
+                <Navigation className="w-4 h-4 text-white fill-white/20" />
+              </div>
+              <div>
+                <span className="font-extrabold text-lg tracking-tight leading-none block">
+                  ParkFlow
+                </span>
+                <span className="text-[11px] text-cyan-300/90 font-medium">
+                  Estacionamiento sin vueltas
+                </span>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="bg-white rounded-3xl p-4" style={{ boxShadow: shadow }}><TrendingUp size={18} style={{ color: C.blue }} /><div className="text-2xl font-extrabold mt-1">${extra.toLocaleString("en-US")}</div><span className="text-xs" style={{ color: "#64748B" }}>Ingreso adicional hoy</span></div>
-              <div className="bg-white rounded-3xl p-4" style={{ boxShadow: shadow }}><Users size={18} style={{ color: C.blue }} /><div className="text-2xl font-extrabold mt-1">{reservas}</div><span className="text-xs" style={{ color: "#64748B" }}>Reservas de ParkFlow</span></div>
-            </div>
-            <div className="rounded-3xl p-4 text-sm" style={{ background: "#FEF3C7", color: "#92400E" }}><b>Alerta de hora pico</b><br />{picos.length ? `Ocupación mayor a 90% a las ${picos.join(", ")}. Sube la tarifa o desvía autos.` : "Sin horas pico por encima de 90%."}</div>
-            <button onClick={() => setPromo(!promo)} className="w-full bg-white rounded-3xl p-4 flex items-center justify-between text-left" style={{ boxShadow: shadow }}>
-              <div><b className="text-sm">Activar promoción en hora valle</b><div className="text-xs" style={{ color: "#64748B" }}>{promo ? "+12 puntos de ocupación a las 9, 10 y 15 h" : "Llena las horas con poca ocupación"}</div></div>
-              <span className="w-12 h-7 rounded-full p-1 transition-all shrink-0" style={{ background: promo ? C.cyan : "#CBD5E1" }}><span className="block w-5 h-5 rounded-full bg-white transition-all" style={{ transform: promo ? "translateX(20px)" : "none" }} /></span>
+
+            <button
+              onClick={handleReset}
+              title="Reiniciar estado"
+              aria-label="Reiniciar estado"
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 flex items-center justify-center text-cyan-300 transition cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
             </button>
-          </>)}
-
-          {tab === "sim" && (<>
-            <div className="rounded-3xl p-4 text-white" style={{ background: C.mid }}><b>Simulador de redistribución</b><p className="text-xs mt-1" style={{ color: "#93C5FD" }}>120 autos llegan al mismo destino durante una hora pico.</p></div>
-            <button onClick={run} disabled={running} className="w-full py-4 rounded-full font-extrabold text-white active:scale-95 transition-transform flex items-center justify-center gap-2" style={{ background: C.blue, boxShadow: shadow }}><Play size={18} />{running ? "Simulando..." : "Correr simulación (120 autos / hora pico)"}</button>
-            {simRes && [["A. Todos al más cercano", simRes.a, "#EF4444", "#FEE2E2"], ["B. Reparto inteligente ParkFlow", simRes.b, C.blue, "#DBEAFE"]].map(([t, r, col, bg]) => (
-              <div key={t} className="bg-white rounded-3xl p-4" style={{ boxShadow: shadow, border: `2px solid ${bg}` }}>
-                <b className="text-sm">{t}</b>
-                <div className="grid grid-cols-3 gap-2 mt-3 text-center">
-                  {[[r.avg.toFixed(1), "min buscando por auto"], [r.rej, "autos sin lugar"], [Math.round(r.mins), "minutos perdidos"]].map(([v, l]) => (<div key={l} className="rounded-2xl p-2" style={{ background: bg }}><div className="text-xl font-extrabold" style={{ color: col }}>{v}</div><div style={{ fontSize: 10, color: "#475569" }}>{l}</div></div>))}
-                </div>
-                <div className="mt-3 h-3 rounded-full overflow-hidden" style={{ background: "#E2E8F0" }}><div className="h-full rounded-full transition-all duration-700" style={{ width: `${(r.parked / 120) * 100}%`, background: col }} /></div>
-                <div className="text-xs mt-1" style={{ color: "#64748B" }}>{r.parked} de 120 autos estacionados</div>
-              </div>
-            ))}
-            {!simRes && !running && <p className="text-center text-sm" style={{ color: "#64748B" }}>Corre la simulación para comparar las dos reglas con la ocupación actual.</p>}
-          </>)}
-        </div>
-
-        <div className="flex justify-around p-3 bg-white" style={{ boxShadow: "0 -6px 20px rgba(29,78,216,.1)", borderRadius: "1.75rem 1.75rem 0 0" }}>
-          <Tab id="mapa" Icon={MapIcon} t="Mapa" /><Tab id="ficha" Icon={ParkingSquare} t="Ficha" /><Tab id="b2b" Icon={BarChart3} t="Panel" /><Tab id="sim" Icon={FlaskConical} t="Simulador" />
-        </div>
-      </div>
-
-      {/* ===== PANEL DEL PRESENTADOR ===== */}
-      <div className="w-full space-y-3" style={{ maxWidth: 380 }}>
-        <div className="rounded-3xl p-5 text-white" style={{ background: C.mid, boxShadow: shadow }}>
-          <div className="flex items-center gap-2"><Sparkles size={18} style={{ color: C.cyan }} /><b>Panel de control en vivo</b></div>
-          <p className="text-xs mt-1" style={{ color: "#93C5FD" }}>Mago de Oz: solo lo ve el presentador.</p>
-        </div>
-        {LOTS.map((l) => (
-          <div key={l.id} className="bg-white rounded-3xl p-4" style={{ boxShadow: shadow }}>
-            <div className="flex justify-between items-center"><b>{l.name}</b><span className="text-sm font-bold" style={{ color: st(calc(l, occ, Z, 0, hi))[0] }}>{occ[l.id]}/{l.cap}</span></div>
-            <div className="h-2 rounded-full my-2 overflow-hidden" style={{ background: "#E2E8F0" }}><div className="h-full rounded-full transition-all duration-500" style={{ width: `${(occ[l.id] / l.cap) * 100}%`, background: C.blue }} /></div>
-            <div className="flex gap-2"><Ctl onClick={() => bump(l.id, 1)}><Plus size={12} className="inline" /> Auto entra</Ctl><Ctl onClick={() => bump(l.id, -1)} color={C.cyan}><Minus size={12} className="inline" /> Auto sale</Ctl><Ctl onClick={() => bump(l.id, l.cap)} color={C.mid}>Llenar</Ctl></div>
           </div>
-        ))}
-        <div className="bg-white rounded-3xl p-4 space-y-3" style={{ boxShadow: shadow }}>
-          <button onClick={second} className="w-full py-3 rounded-full font-bold text-white flex items-center justify-center gap-2 active:scale-95 transition-transform" style={{ background: C.blue }}><Zap size={16} />Simular 2do conductor al mismo destino</button>
-          <div className="flex items-center justify-between text-sm"><b>Hora del sábado</b><span className="flex items-center gap-2"><button onClick={() => setHora(Math.max(9, hora - 1))}><ChevronLeft size={20} /></button><b>{hora}:00</b><button onClick={() => setHora(Math.min(15, hora + 1))}><ChevronRight size={20} /></button></span></div>
-          <button onClick={reset} className="w-full py-3 rounded-full font-bold flex items-center justify-center gap-2 active:scale-95 transition-transform" style={{ background: C.ice, color: C.mid }}><RotateCcw size={16} />Reiniciar demo</button>
-        </div>
-        {toast && <div className="toast rounded-3xl p-4 text-sm font-semibold" style={{ background: "#CFFAFE", color: "#0E7490" }}>{toast}</div>}
-        <div className="rounded-3xl p-4 text-xs" style={{ background: "#fff", color: "#475569", boxShadow: shadow }}>
-          <b>Ô(t+Δ) = O(t) + L̂ − Ŝ + R_virtual</b><br />Puntaje = w₁P − w₂d − w₃p + w₄r (w₁=60, w₂=0.04, w₃=0.5, w₄=5)<br />Reservas hoy: {reservas} · Prepago acumulado: ${reservas * 80} MXN
-        </div>
+
+          {/* Barra de destino fija + Selector rápido de llegada */}
+          {screen === 'home' && (
+            <div className="mt-4 bg-white/10 backdrop-blur-md border border-white/15 rounded-3xl p-3.5 relative z-10">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-full bg-[#06B6D4]/20 flex items-center justify-center shrink-0">
+                  <MapPin className="w-4 h-4 text-[#06B6D4]" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] uppercase tracking-wider text-cyan-300 font-bold block">
+                    Tu destino
+                  </span>
+                  <h1 className="text-sm font-bold text-white truncate">
+                    Centro Comercial Gran Sur
+                  </h1>
+                </div>
+              </div>
+
+              {/* Selector rápido de llegada */}
+              <div className="mt-3 pt-2.5 border-t border-white/10">
+                <div className="flex items-center justify-between text-[11px] text-slate-300 mb-1.5 px-1">
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-[#06B6D4]" /> ¿Cuándo llegas?
+                  </span>
+                  <span className="text-cyan-300 font-semibold">Disponibilidad prevista</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 bg-[#050E1D]/70 p-1 rounded-full">
+                  {[
+                    { label: 'Ahora', value: 0 },
+                    { label: 'En 15 min', value: 15 },
+                    { label: 'En 30 min', value: 30 }
+                  ].map((item) => (
+                    <button
+                      key={item.value}
+                      onClick={() => setEtaMinutes(item.value)}
+                      className={`py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                        etaMinutes === item.value
+                          ? 'bg-gradient-to-r from-[#1D4ED8] to-[#06B6D4] text-white shadow-sm'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </header>
+
+        {/* ====================================================================
+            PANTALLA 1: EXPLORAR OPCIONES EN GRAN SUR
+           ==================================================================== */}
+        {screen === 'home' && (
+          <main className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+            {/* FILTROS RÁPIDOS DEL CONDUCTOR */}
+            <section className="space-y-2.5">
+              {/* Geocerca peatonal */}
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-bold text-slate-500 flex items-center gap-1 shrink-0">
+                  <Footprints className="w-3.5 h-3.5 text-[#1D4ED8]" /> Caminata:
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { label: 'Máx. 3 min', value: 3 },
+                    { label: 'Máx. 5 min', value: 5 },
+                    { label: 'Máx. 10 min', value: 10 }
+                  ].map((pill) => (
+                    <button
+                      key={pill.value}
+                      onClick={() => setMaxWalkMinutes(pill.value)}
+                      className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                        maxWalkMinutes === pill.value
+                          ? 'bg-[#1D4ED8] text-white shadow-sm shadow-blue-600/25'
+                          : 'bg-white text-slate-600 border border-blue-100 hover:border-blue-300'
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Modo de trayecto: Día vs Noche / Lluvia */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-slate-500 shrink-0">
+                  Trayecto:
+                </span>
+                <div className="grid grid-cols-2 gap-1.5 flex-1">
+                  <button
+                    onClick={() => setTravelMode('day')}
+                    className={`py-1.5 px-3 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      travelMode === 'day'
+                        ? 'bg-[#050E1D] text-white shadow-sm'
+                        : 'bg-white text-slate-600 border border-blue-100'
+                    }`}
+                  >
+                    <Sun className="w-3.5 h-3.5 text-amber-400" />
+                    Día
+                  </button>
+                  <button
+                    onClick={() => setTravelMode('night_rain')}
+                    className={`py-1.5 px-3 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      travelMode === 'night_rain'
+                        ? 'bg-[#050E1D] text-[#06B6D4] shadow-sm'
+                        : 'bg-white text-slate-600 border border-blue-100'
+                    }`}
+                  >
+                    <CloudRain className="w-3.5 h-3.5 text-[#06B6D4]" />
+                    Noche / Lluvia
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* MAPA INTERACTIVO LIMPIO DE GRAN SUR */}
+            <section className="bg-white rounded-3xl p-3 shadow-sm shadow-blue-900/5 border border-blue-100">
+              <div className="flex items-center justify-between px-1 mb-2">
+                <span className="text-xs font-extrabold text-[#050E1D]">
+                  Accesos y alrededores de Gran Sur
+                </span>
+                <div className="flex items-center gap-2 text-[10px] font-semibold text-slate-500">
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" /> Seguro
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-amber-500" /> Poco
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-rose-500" /> Lleno
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-2xl overflow-hidden bg-[#07142B] border border-slate-800 relative">
+                <svg viewBox="0 0 360 215" className="w-full h-48 block">
+                  <defs>
+                    <linearGradient id="routeGlow" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#1D4ED8" stopOpacity="0.2" />
+                      <stop offset="100%" stopColor="#06B6D4" stopOpacity="1" />
+                    </linearGradient>
+                  </defs>
+
+                  {/* Vialidades principales: Periférico Sur y Av. del Imán */}
+                  <path d="M 48 0 L 48 215" stroke="#1E3A8A" strokeWidth="16" />
+                  <text
+                    x="32"
+                    y="165"
+                    fill="#93C5FD"
+                    fontSize="8.5"
+                    fontWeight="700"
+                    transform="rotate(-90 32 165)"
+                  >
+                    PERIFÉRICO SUR
+                  </text>
+
+                  <path d="M 312 0 L 312 215" stroke="#1E3A8A" strokeWidth="14" />
+                  <text
+                    x="328"
+                    y="158"
+                    fill="#93C5FD"
+                    fontSize="8.5"
+                    fontWeight="700"
+                    transform="rotate(-90 328 158)"
+                  >
+                    AV. DEL IMÁN
+                  </text>
+
+                  {/* Vialidad transversal */}
+                  <path d="M 0 42 L 360 42" stroke="#172554" strokeWidth="10" />
+
+                  {/* Anillo peatonal de cercanía alrededor de Gran Sur */}
+                  <circle
+                    cx="178"
+                    cy="112"
+                    r="86"
+                    fill="none"
+                    stroke="#06B6D4"
+                    strokeWidth="1"
+                    strokeDasharray="4 4"
+                    opacity="0.35"
+                  />
+
+                  {/* Edificio Central: Centro Comercial Gran Sur */}
+                  <rect
+                    x="118"
+                    y="72"
+                    width="120"
+                    height="76"
+                    rx="20"
+                    fill="#0F2952"
+                    stroke="#38BDF8"
+                    strokeWidth="1.5"
+                  />
+                  <text
+                    x="178"
+                    y="107"
+                    textAnchor="middle"
+                    fill="#FFFFFF"
+                    fontSize="11"
+                    fontWeight="800"
+                  >
+                    GRAN SUR
+                  </text>
+                  <text
+                    x="178"
+                    y="121"
+                    textAnchor="middle"
+                    fill="#7DD3FC"
+                    fontSize="8"
+                    fontWeight="600"
+                  >
+                    Centro Comercial
+                  </text>
+
+                  {/* Estela de llegada hacia la mejor opción disponible */}
+                  {visibleOptions[0] && !visibleOptions[0].isFull && (
+                    <path
+                      d={`M 180 18 Q 225 55, ${visibleOptions[0].coords.x} ${visibleOptions[0].coords.y}`}
+                      stroke="url(#routeGlow)"
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                      strokeDasharray="7 4"
+                      fill="none"
+                    />
+                  )}
+
+                  {/* Pines interactivos de estacionamientos dentro del filtro */}
+                  {visibleOptions.map((opt) => {
+                    const isSelected = opt.id === selectedId;
+                    const pinColor = opt.isFull
+                      ? '#F43F5E'
+                      : opt.isLow
+                      ? '#F59E0B'
+                      : '#10B981';
+
+                    return (
+                      <g
+                        key={opt.id}
+                        transform={`translate(${opt.coords.x}, ${opt.coords.y})`}
+                        onClick={() => handleOpenDetail(opt.id)}
+                        className="cursor-pointer"
+                      >
+                        {isSelected && (
+                          <circle
+                            r="22"
+                            fill="none"
+                            stroke="#06B6D4"
+                            strokeWidth="2"
+                          />
+                        )}
+                        <circle
+                          r="15"
+                          fill={pinColor}
+                          stroke="#FFFFFF"
+                          strokeWidth="2.5"
+                        />
+                        <text
+                          x="0"
+                          y="4"
+                          textAnchor="middle"
+                          fill="#FFFFFF"
+                          fontSize="10.5"
+                          fontWeight="800"
+                        >
+                          {opt.predictedFree}
+                        </text>
+
+                        {/* Etiqueta con nombre y minutos caminando */}
+                        <rect
+                          x="-44"
+                          y="-33"
+                          width="88"
+                          height="15"
+                          rx="7.5"
+                          fill="#050E1D"
+                          stroke={isSelected ? '#06B6D4' : '#1E293B'}
+                          strokeWidth="1"
+                        />
+                        <text
+                          x="0"
+                          y="-22.5"
+                          textAnchor="middle"
+                          fill="#F8FAFC"
+                          fontSize="8"
+                          fontWeight="700"
+                        >
+                          {opt.shortLabel} · {opt.walkMinutes}m
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            </section>
+
+            {/* AVISO AMIGABLE SI SE OCULTARON OPCIONES LEJANAS */}
+            {hiddenByDistanceCount > 0 && (
+              <div className="bg-blue-100/80 border border-blue-200 text-[#1D4ED8] px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-xs">
+                <span className="flex items-center gap-1.5 font-medium">
+                  <Info className="w-4 h-4 shrink-0" />
+                  Ocultamos {hiddenByDistanceCount} opción a más de {maxWalkMinutes} min a pie.
+                </span>
+                <button
+                  onClick={() => setMaxWalkMinutes(5)}
+                  className="font-extrabold underline shrink-0 cursor-pointer"
+                >
+                  Ver todas
+                </button>
+              </div>
+            )}
+
+            {/* LISTA: MEJORES OPCIONES PARA TI */}
+            <section className="space-y-3 pb-4">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-sm font-extrabold text-[#050E1D]">
+                  Mejores opciones para ti
+                </h2>
+                {travelMode === 'night_rain' && (
+                  <span className="text-[11px] font-bold text-[#0891B2] bg-cyan-100 px-2.5 py-0.5 rounded-full">
+                    Priorizando menor caminata
+                  </span>
+                )}
+              </div>
+
+              {visibleOptions.map((opt, idx) => {
+                const isBest = idx === 0 && !opt.isFull;
+
+                return (
+                  <article
+                    key={opt.id}
+                    onClick={() => handleOpenDetail(opt.id)}
+                    className={`bg-white rounded-3xl p-4 transition cursor-pointer border ${
+                      opt.isFull
+                        ? 'border-slate-200 opacity-75'
+                        : isBest
+                        ? 'border-[#06B6D4] shadow-md shadow-cyan-500/10'
+                        : 'border-blue-100 hover:border-blue-300 shadow-sm'
+                    }`}
+                  >
+                    {/* Etiquetas superiores de estado y beneficio */}
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {isBest && (
+                          <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#050E1D] text-[#06B6D4]">
+                            RECOMENDADO
+                          </span>
+                        )}
+
+                        {opt.isFull ? (
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700">
+                            Casi lleno al llegar · 0 libres en {etaMinutes} min
+                          </span>
+                        ) : opt.isLow ? (
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                            Últimos lugares ({opt.predictedFree} libres)
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Habrá lugar al llegar ({opt.predictedFree} libres)
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Título y métrica de lugares */}
+                    <div className="flex items-start justify-between gap-3 mt-2">
+                      <div>
+                        <h3 className="font-extrabold text-[15px] text-[#050E1D] leading-snug">
+                          {opt.title}
+                        </h3>
+                        <p className="text-xs text-slate-600 font-medium mt-1 flex items-center gap-2 flex-wrap">
+                          <span className="text-[#1D4ED8] font-bold">
+                            {opt.walkMinutes} min a pie
+                          </span>
+                          <span>·</span>
+                          <span>${opt.pricePerHour}/h</span>
+                          <span>·</span>
+                          <span>Altura {opt.maxHeight}</span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-0.5 text-amber-600 font-bold">
+                            {opt.rating}
+                            <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                          </span>
+                        </p>
+                      </div>
+
+                      <div className="w-9 h-9 rounded-full bg-[#F0F7FF] flex items-center justify-center shrink-0 text-[#1D4ED8]">
+                        <ArrowRight className="w-4 h-4" />
+                      </div>
+                    </div>
+
+                    {/* Etiqueta Cian de Cupón cuando aplica */}
+                    {opt.promo && (
+                      <div className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-50 border border-cyan-200 text-[#0891B2] text-xs font-bold">
+                        <Tag className="w-3.5 h-3.5" />
+                        {opt.promo}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </section>
+          </main>
+        )}
+
+        {/* ====================================================================
+            PANTALLA 2: FICHA DEL ESTACIONAMIENTO Y RESERVA
+           ==================================================================== */}
+        {screen === 'detail' && selectedOption && (
+          <main className="flex-1 overflow-y-auto px-4 py-4 space-y-3.5 flex flex-col">
+            <button
+              onClick={() => setScreen('home')}
+              className="inline-flex items-center gap-1 text-xs font-extrabold text-[#1D4ED8] hover:underline cursor-pointer self-start"
+            >
+              <ChevronLeft className="w-4 h-4" /> Volver a opciones en Gran Sur
+            </button>
+
+            {/* Tarjeta principal de datos */}
+            <section className="bg-white rounded-3xl p-5 shadow-sm border border-blue-100 space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0891B2]">
+                    <Footprints className="w-3.5 h-3.5" />
+                    A {selectedOption.walkMinutes} min caminando ({selectedOption.walkMeters} m)
+                  </span>
+                  <h2 className="text-xl font-extrabold text-[#050E1D] mt-0.5 leading-tight">
+                    {selectedOption.title}
+                  </h2>
+                </div>
+                <div className="bg-[#F0F7FF] px-3.5 py-2 rounded-2xl text-right shrink-0">
+                  <span className="text-lg font-extrabold text-[#1D4ED8]">
+                    ${selectedOption.pricePerHour}
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-500 block">
+                    MXN / hora
+                  </span>
+                </div>
+              </div>
+
+              {/* Estado de disponibilidad al llegar */}
+              <div
+                className={`rounded-2xl p-3 flex items-center justify-between ${
+                  selectedOption.isFull
+                    ? 'bg-rose-50 border border-rose-200 text-rose-800'
+                    : 'bg-emerald-50 border border-emerald-200 text-emerald-900'
+                }`}
+              >
+                <span className="text-xs font-bold">
+                  {selectedOption.isFull
+                    ? `Sin disponibilidad prevista (${etaMinutes === 0 ? 'ahora' : `en ${etaMinutes} min`})`
+                    : `Disponibilidad prevista (${etaMinutes === 0 ? 'ahora' : `en ${etaMinutes} min`})`}
+                </span>
+                <span className="text-base font-extrabold">
+                  {selectedOption.predictedFree} lugares
+                </span>
+              </div>
+
+              {/* Especificaciones del vehículo */}
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="bg-[#F0F7FF] rounded-2xl p-2.5">
+                  <span className="text-[10px] font-semibold text-slate-500 block">
+                    Altura máxima
+                  </span>
+                  <span className="text-xs font-extrabold text-[#050E1D] mt-0.5 block">
+                    {selectedOption.maxHeight}
+                  </span>
+                </div>
+                <div className="bg-[#F0F7FF] rounded-2xl p-2.5">
+                  <span className="text-[10px] font-semibold text-slate-500 block">
+                    Vehículos
+                  </span>
+                  <span className="text-xs font-extrabold text-[#050E1D] mt-0.5 block">
+                    {selectedOption.vehicleSize}
+                  </span>
+                </div>
+                <div className="bg-[#F0F7FF] rounded-2xl p-2.5">
+                  <span className="text-[10px] font-semibold text-slate-500 block">
+                    Calificación
+                  </span>
+                  <span className="text-xs font-extrabold text-amber-600 mt-0.5 block">
+                    {selectedOption.rating} ★ ({selectedOption.reviewCount})
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            {/* Sello destacado de Garantía ParkFlow */}
+            <section className="bg-[#050E1D] text-white rounded-3xl p-4 flex items-center gap-3.5 shadow-md">
+              <div className="w-11 h-11 rounded-2xl bg-cyan-500/20 border border-cyan-400/30 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-6 h-6 text-[#06B6D4]" />
+              </div>
+              <div className="text-xs">
+                <p className="font-extrabold text-[#06B6D4] text-sm">
+                  Garantía ParkFlow
+                </p>
+                <p className="text-slate-200 leading-snug mt-0.5">
+                  Si llegas y no hay lugar, <b>tu siguiente hora es gratis</b>.
+                </p>
+              </div>
+            </section>
+
+            {/* Tarjeta de beneficio / cupón de plaza si aplica */}
+            {selectedOption.promo && (
+              <section className="bg-white rounded-3xl p-3.5 border-2 border-dashed border-[#06B6D4] flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-cyan-100 text-[#0891B2] flex items-center justify-center shrink-0">
+                  <Tag className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#0891B2] block">
+                    Beneficio por caminar 4 min
+                  </span>
+                  <p className="text-xs font-extrabold text-[#050E1D]">
+                    {selectedOption.promo}
+                  </p>
+                </div>
+              </section>
+            )}
+
+            {/* Opiniones recientes breves */}
+            <section className="bg-white rounded-3xl p-4 border border-blue-100 space-y-2.5">
+              <h3 className="text-xs font-extrabold text-[#050E1D]">
+                Opiniones recientes de conductores
+              </h3>
+              {selectedOption.reviews.map((rev, index) => (
+                <div key={index} className="text-xs border-t border-slate-100 pt-2">
+                  <div className="flex items-center justify-between font-bold text-slate-700">
+                    <span>{rev.user}</span>
+                    <span className="text-amber-500">{'★'.repeat(rev.rating)}</span>
+                  </div>
+                  <p className="text-slate-500 mt-0.5 leading-relaxed">{rev.text}</p>
+                </div>
+              ))}
+            </section>
+
+            {/* Botones de acción inferiores */}
+            <div className="pt-1 pb-4 space-y-2.5 mt-auto">
+              <button
+                disabled={selectedOption.isFull}
+                onClick={() => handleConfirmTrip(selectedOption, 'prepaid')}
+                className={`w-full py-3.5 rounded-full font-extrabold text-sm flex items-center justify-center gap-2 transition shadow-lg cursor-pointer ${
+                  selectedOption.isFull
+                    ? 'bg-slate-300 text-slate-500 cursor-not-allowed shadow-none'
+                    : 'bg-gradient-to-r from-[#1D4ED8] to-[#06B6D4] hover:opacity-95 text-white shadow-blue-600/25'
+                }`}
+              >
+                <Sparkles className="w-4 h-4" />
+                Apartar lugar ($80 MXN prepago)
+              </button>
+
+              <button
+                disabled={selectedOption.isFull}
+                onClick={() => handleConfirmTrip(selectedOption, 'free')}
+                className={`w-full py-3.5 rounded-full font-extrabold text-sm flex items-center justify-center gap-2 transition cursor-pointer ${
+                  selectedOption.isFull
+                    ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                    : 'bg-white hover:bg-blue-50 text-[#1D4ED8] border-2 border-[#1D4ED8]'
+                }`}
+              >
+                <Car className="w-4 h-4" />
+                Ir sin apartar (Gratis)
+              </button>
+            </div>
+          </main>
+        )}
+
+        {/* ====================================================================
+            PANTALLA 3: PASE DIGITAL Y NAVEGACIÓN ACTIVA
+           ==================================================================== */}
+        {screen === 'pass' && activePass && (
+          <main className="flex-1 overflow-y-auto px-4 py-5 flex flex-col justify-between space-y-4">
+            <div className="bg-white rounded-3xl p-5 shadow-md border border-blue-100 text-center space-y-4">
+              <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">
+                <CheckCircle2 className="w-4 h-4" />
+                {activePass.type === 'prepaid'
+                  ? 'Lugar apartado con éxito'
+                  : 'Ruta activa · Lugar monitoreado'}
+              </div>
+
+              <div>
+                <h2 className="text-lg font-extrabold text-[#050E1D]">
+                  {activePass.option.title}
+                </h2>
+                <p className="text-xs font-semibold text-[#1D4ED8] mt-1">
+                  {activePass.etaLabel} · {activePass.option.walkMinutes} min a pie a Gran Sur
+                </p>
+              </div>
+
+              {/* Código QR Simulado */}
+              <div className="bg-[#050E1D] rounded-3xl p-5 inline-flex flex-col items-center mx-auto shadow-inner">
+                <div className="bg-white p-3 rounded-2xl">
+                  <QrCode className="w-28 h-28 text-[#050E1D]" />
+                </div>
+                <span className="text-xs font-mono font-bold text-[#06B6D4] mt-3 tracking-widest">
+                  FOLIO {activePass.folio}
+                </span>
+                <span className="text-[11px] text-slate-300 mt-0.5">
+                  {activePass.type === 'prepaid'
+                    ? 'Prepago acreditado ($80 MXN)'
+                    : 'Pase gratuito con Garantía ParkFlow'}
+                </span>
+              </div>
+
+              {/* Cupón incluido si el sitio lo tiene */}
+              {activePass.option.promo && (
+                <div className="bg-cyan-50 border border-cyan-200 rounded-2xl p-3 text-xs font-bold text-[#0891B2] flex items-center justify-center gap-1.5">
+                  <Tag className="w-4 h-4 shrink-0" />
+                  <span>{activePass.option.promo} desbloqueado</span>
+                </div>
+              )}
+
+              <div className="bg-[#F0F7FF] rounded-2xl p-3 text-[11px] text-slate-600 flex items-center gap-2 text-left">
+                <ShieldCheck className="w-5 h-5 text-[#1D4ED8] shrink-0" />
+                <span>
+                  Recuerda: cuentas con <b>Garantía ParkFlow</b>. Si al llegar el acceso está cerrado o lleno, tu siguiente hora es gratis.
+                </span>
+              </div>
+            </div>
+
+            {/* Botones de cierre */}
+            <div className="space-y-2.5 pb-4">
+              <a
+                href="https://www.google.com/maps/search/?api=1&query=Centro+Comercial+Gran+Sur+CDMX"
+                target="_blank"
+                rel="noreferrer"
+                className="w-full py-3.5 rounded-full bg-gradient-to-r from-[#1D4ED8] to-[#06B6D4] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-blue-600/25 hover:opacity-95 transition"
+              >
+                <Compass className="w-4 h-4" />
+                Abrir ruta en el navegador
+              </a>
+
+              <button
+                onClick={() => setScreen('home')}
+                className="w-full py-3.5 rounded-full bg-white hover:bg-blue-50 text-[#050E1D] border border-blue-200 font-bold text-sm transition cursor-pointer"
+              >
+                Volver al inicio
+              </button>
+            </div>
+          </main>
+        )}
       </div>
     </div>
   );
